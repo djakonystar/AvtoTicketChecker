@@ -1,8 +1,7 @@
-import com.google.gson.Gson
+import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import com.google.gson.Gson
 import java.io.File
 
 data class ApiResponse(val data: List<DayInfo>?)
@@ -11,7 +10,7 @@ data class DayInfo(val name: String, val trips: List<Any>?)
 fun main() {
     val flagFile = File("sent_flag.txt")
     if (flagFile.exists()) {
-        println("Уведомление уже было отправлено ранее. Завершение работы.")
+        println("Сообщение уже было отправлено ранее. Выход.")
         return
     }
 
@@ -26,7 +25,7 @@ fun main() {
             "date": "2025-12-26",
             "from": "1726",
             "to": "1735225",
-            "days": 2
+            "days": 3
         }
     """.trimIndent()
 
@@ -35,25 +34,33 @@ fun main() {
         .post(jsonPayload.toRequestBody("application/json".toMediaType()))
         .build()
 
-    client.newCall(request).execute().use { response ->
-        val body = response.body.string()
-        val apiResponse = gson.fromJson(body, ApiResponse::class.java)
+    try {
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                println("Ошибка API: ${response.code}")
+                return
+            }
 
-        val targetDate = "2025-12-26"
-        val day = apiResponse.data?.find { it.name == targetDate }
+            val body = response.body.string()
+            val apiResponse = gson.fromJson(body, ApiResponse::class.java)
 
-        if (day != null && !day.trips.isNullOrEmpty()) {
-            val message = "Билеты на $targetDate появились!"
-            sendTelegram(client, botToken, chatId, message)
+            val targetDate = "2025-12-26"
+            val day = apiResponse.data?.find { it.name == targetDate }
 
-            flagFile.createNewFile()
-            println("Билеты найдены, сообщение отправлено. Создан файл-флаг.")
+            if (day != null && !day.trips.isNullOrEmpty()) {
+                sendTelegram(client, botToken, chatId, "🔥 Билеты на $targetDate появились! Срочно покупай!")
+                flagFile.createNewFile() // Создаем флаг после успеха
+            } else {
+                println("Билетов на $targetDate все еще нет.")
+            }
         }
+    } catch (e: Exception) {
+        println("Ошибка при выполнении запроса: ${e.message}")
     }
 }
 
 fun sendTelegram(client: OkHttpClient, token: String, chatId: String, text: String) {
     val url = "https://api.telegram.org/bot$token/sendMessage?chat_id=$chatId&text=$text"
     val request = Request.Builder().url(url).build()
-    client.newCall(request).execute()
+    client.newCall(request).execute().close()
 }
