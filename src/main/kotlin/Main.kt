@@ -5,20 +5,17 @@ import com.google.gson.Gson
 import java.io.File
 
 data class ApiResponse(val data: List<DayInfo>?)
-data class DayInfo(val name: String, val trips: List<Any>?)
+data class DayInfo(val name: String, val trips: List<Trip>?)
+data class Trip(val seats: Int, val sold_seats: Int)
 
 fun main() {
-    val flagFile = File("sent_flag.txt")
-    if (flagFile.exists()) {
-        println("Сообщение уже было отправлено ранее. Выход.")
-        return
-    }
-
     val client = OkHttpClient()
     val gson = Gson()
 
     val botToken = System.getenv("TG_TOKEN")
     val chatId = System.getenv("TG_CHAT_ID")
+
+    val targetDates = listOf("2025-12-26", "2025-12-27", "2025-12-28")
 
     val jsonPayload = """
         {
@@ -43,19 +40,42 @@ fun main() {
 
             val body = response.body.string()
             val apiResponse = gson.fromJson(body, ApiResponse::class.java)
+            val data = apiResponse.data ?: emptyList()
 
-            val targetDate = "2025-12-26"
-            val day = apiResponse.data?.find { it.name == targetDate }
+            for (date in targetDates) {
+                val flagFile = File("sent_flag_$date.txt")
+                if (flagFile.exists()) {
+                    println("Для $date уведомление уже было. Пропускаем.")
+                    continue
+                }
 
-            if (day != null && !day.trips.isNullOrEmpty()) {
-                sendTelegram(client, botToken, chatId, "🔥 Билеты на $targetDate появились! Срочно покупай!")
-                flagFile.createNewFile() // Создаем флаг после успеха
-            } else {
-                println("Билетов на $targetDate все еще нет.")
+                val day = data.find { it.name == date }
+                val trips = day?.trips ?: emptyList()
+
+                val threshold = if (date != "2025-12-28") 1 else 0
+
+                if (trips.size > threshold) {
+                    val hasSeats = trips.any { it.seats > it.sold_seats }
+
+                    if (hasSeats) {
+                        sendTelegram(
+                            client,
+                            botToken,
+                            chatId,
+                            "🔥 Найдено!\n\nДата: $date.\nРейсов: ${trips.size}.\n\nЕсть свободные места! Срочно покупай!"
+                        )
+                        flagFile.createNewFile()
+                    } else {
+                        println("На $date есть рейсы, но все места проданы.")
+                    }
+                } else {
+                    println("На $date новых рейсов пока нет.")
+                }
             }
         }
     } catch (e: Exception) {
         println("Ошибка при выполнении запроса: ${e.message}")
+        sendTelegram(client, botToken, chatId, "Error: ${e.message}")
     }
 }
 
