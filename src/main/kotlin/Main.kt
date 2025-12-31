@@ -1,7 +1,8 @@
-import okhttp3.*
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody.Companion.toRequestBody
 import com.google.gson.Gson
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 
 data class ApiResponse(val data: List<DayInfo>?)
@@ -15,13 +16,13 @@ fun main() {
     val botToken = System.getenv("TG_TOKEN")
     val chatId = System.getenv("TG_CHAT_ID")
 
-    val targetDates = listOf("2025-12-26", "2025-12-27", "2025-12-28")
+    val targetDates = listOf("2026-01-04")
 
     val jsonPayload = """
         {
-            "date": "2025-12-26",
-            "from": "1726",
-            "to": "1735225",
+            "date": "2026-01-04",
+            "from": "1735225",
+            "to": "1726",
             "days": 3
         }
     """.trimIndent()
@@ -52,7 +53,7 @@ fun main() {
                 val day = data.find { it.name == date }
                 val trips = day?.trips ?: emptyList()
 
-                val threshold = if (date != "2025-12-28") 1 else 0
+                val threshold = 0
 
                 if (trips.size > threshold) {
                     val hasSeats = trips.any { it.seats > it.sold_seats }
@@ -62,7 +63,7 @@ fun main() {
                             client,
                             botToken,
                             chatId,
-                            "🔥 Найдено!\n\nДата: $date.\nРейсов: ${trips.size}.\n\nЕсть свободные места! Срочно покупай!"
+                            "🔥 Найдено! Дата: $date. Рейсов: ${trips.size}. Есть свободные места! Срочно покупай!"
                         )
                         flagFile.createNewFile()
                     } else {
