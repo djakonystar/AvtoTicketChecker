@@ -9,16 +9,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Restore Flag Cache
-        uses: actions/cache/restore@v4
+        id: restore-flag
+        uses: actions/cache/restore@v6
         with:
           path: sent_flag_*.txt
           key: ticket-2026-12-26
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           java-version: '21'
           distribution: 'temurin'
@@ -31,8 +32,8 @@ jobs:
         run: ./gradlew run
 
       - name: Save Flag Cache
-        if: always()
-        uses: actions/cache/save@v4
+        if: always() && steps.restore-flag.outputs.cache-hit != 'true' && hashFiles('sent_flag_*.txt') != ''
+        uses: actions/cache/save@v6
         with:
           path: sent_flag_*.txt
           key: ticket-2026-12-26
