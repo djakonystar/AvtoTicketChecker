@@ -1,13 +1,20 @@
 import com.google.gson.Gson
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
+import kotlin.system.exitProcess
 
 data class ApiResponse(val data: List<DayInfo>?)
 data class DayInfo(val name: String, val trips: List<Trip>?)
 data class Trip(val seats: Int, val sold_seats: Int)
+
+// Ташкент -> Нукус (https://avtoticket.uz/trips/1726/1735225/2026-12-26)
+const val FROM_ID = "1726"
+const val TO_ID = "1735225"
+val targetDates = listOf("2026-12-26")
 
 fun main() {
     val client = OkHttpClient()
@@ -16,27 +23,30 @@ fun main() {
     val botToken = System.getenv("TG_TOKEN")
     val chatId = System.getenv("TG_CHAT_ID")
 
-    val targetDates = listOf("2026-01-04")
+    val jsonPayload = gson.toJson(
+        mapOf(
+            "date" to targetDates.first(),
+            "from" to FROM_ID,
+            "to" to TO_ID,
+            "days" to 2
+        )
+    )
 
-    val jsonPayload = """
-        {
-            "date": "2026-01-04",
-            "from": "1735225",
-            "to": "1726",
-            "days": 3
-        }
-    """.trimIndent()
-
+    // Без Origin/Referer API теперь отвечает 403.
     val request = Request.Builder()
         .url("https://wapi.avtoticket.uz/api/api-trips")
+        .header("Accept", "application/json")
+        .header("Origin", "https://avtoticket.uz")
+        .header("Referer", "https://avtoticket.uz/")
         .post(jsonPayload.toRequestBody("application/json".toMediaType()))
         .build()
 
     try {
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
+                // Падаем, чтобы запуск в GitHub Actions стал красным и это было видно.
                 println("Ошибка API: ${response.code}")
-                return
+                exitProcess(1)
             }
 
             val body = response.body.string()
@@ -50,38 +60,43 @@ fun main() {
                     continue
                 }
 
-                val day = data.find { it.name == date }
-                val trips = day?.trips ?: emptyList()
+                val trips = data.find { it.name == date }?.trips ?: emptyList()
 
-                val threshold = 0
+                if (trips.isEmpty()) {
+                    println("На $date рейсов пока нет.")
+                    continue
+                }
 
-                if (trips.size > threshold) {
-                    val hasSeats = trips.any { it.seats > it.sold_seats }
-
-                    if (hasSeats) {
-                        sendTelegram(
-                            client,
-                            botToken,
-                            chatId,
-                            "🔥 Найдено! Дата: $date. Рейсов: ${trips.size}. Есть свободные места! Срочно покупай!"
-                        )
-                        flagFile.createNewFile()
-                    } else {
-                        println("На $date есть рейсы, но все места проданы.")
-                    }
+                val freeSeats = trips.sumOf { (it.seats - it.sold_seats).coerceAtLeast(0) }
+                if (freeSeats > 0) {
+                    sendTelegram(
+                        client,
+                        botToken,
+                        chatId,
+                        "🔥 Найдено! Ташкент → Нукус, $date. Рейсов: ${trips.size}, свободных мест: $freeSeats. Срочно покупай!\n" +
+                            "https://avtoticket.uz/trips/$FROM_ID/$TO_ID/$date"
+                    )
+                    flagFile.createNewFile()
                 } else {
-                    println("На $date новых рейсов пока нет.")
+                    println("На $date есть рейсы (${trips.size}), но все места проданы.")
                 }
             }
         }
     } catch (e: Exception) {
         println("Ошибка при выполнении запроса: ${e.message}")
         sendTelegram(client, botToken, chatId, "Error: ${e.message}")
+        exitProcess(1)
     }
 }
 
-fun sendTelegram(client: OkHttpClient, token: String, chatId: String, text: String) {
-    val url = "https://api.telegram.org/bot$token/sendMessage?chat_id=$chatId&text=$text"
-    val request = Request.Builder().url(url).build()
-    client.newCall(request).execute().close()
+fun sendTelegram(client: OkHttpClient, token: String?, chatId: String?, text: String) {
+    if (token.isNullOrBlank() || chatId.isNullOrBlank()) {
+        println("TG_TOKEN/TG_CHAT_ID не заданы, сообщение не отправлено: $text")
+        return
+    }
+    val url = "https://api.telegram.org/bot$token/sendMessage".toHttpUrl().newBuilder()
+        .addQueryParameter("chat_id", chatId)
+        .addQueryParameter("text", text)
+        .build()
+    client.newCall(Request.Builder().url(url).build()).execute().close()
 }
