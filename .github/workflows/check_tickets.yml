@@ -3,6 +3,11 @@ on:
   schedule:
     - cron: '*/10 * * * *'
   workflow_dispatch:
+    inputs:
+      test_message:
+        description: 'Только отправить тестовое сообщение в Telegram'
+        type: boolean
+        default: false
 
 jobs:
   check-task:
@@ -29,6 +34,7 @@ jobs:
         env:
           TG_TOKEN: ${{ secrets.TG_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+          TEST_MESSAGE: ${{ inputs.test_message }}
         run: ./gradlew run
 
       - name: Save Flag Cache

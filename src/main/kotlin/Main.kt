@@ -23,6 +23,18 @@ fun main() {
     val botToken = System.getenv("TG_TOKEN")
     val chatId = System.getenv("TG_CHAT_ID")
 
+    if (System.getenv("TEST_MESSAGE") == "true") {
+        val ok = sendTelegram(
+            client,
+            botToken,
+            chatId,
+            "✅ Тестовое сообщение AvtoTicketChecker. Трекер Ташкент → Нукус на ${targetDates.joinToString()} работает."
+        )
+        if (!ok) exitProcess(1)
+        println("Тестовое сообщение отправлено.")
+        return
+    }
+
     val jsonPayload = gson.toJson(
         mapOf(
             "date" to targetDates.first(),
@@ -69,14 +81,14 @@ fun main() {
 
                 val freeSeats = trips.sumOf { (it.seats - it.sold_seats).coerceAtLeast(0) }
                 if (freeSeats > 0) {
-                    sendTelegram(
+                    val sent = sendTelegram(
                         client,
                         botToken,
                         chatId,
                         "🔥 Найдено! Ташкент → Нукус, $date. Рейсов: ${trips.size}, свободных мест: $freeSeats. Срочно покупай!\n" +
                             "https://avtoticket.uz/trips/$FROM_ID/$TO_ID/$date"
                     )
-                    flagFile.createNewFile()
+                    if (sent) flagFile.createNewFile() else exitProcess(1)
                 } else {
                     println("На $date есть рейсы (${trips.size}), но все места проданы.")
                 }
@@ -89,14 +101,20 @@ fun main() {
     }
 }
 
-fun sendTelegram(client: OkHttpClient, token: String?, chatId: String?, text: String) {
+fun sendTelegram(client: OkHttpClient, token: String?, chatId: String?, text: String): Boolean {
     if (token.isNullOrBlank() || chatId.isNullOrBlank()) {
         println("TG_TOKEN/TG_CHAT_ID не заданы, сообщение не отправлено: $text")
-        return
+        return false
     }
     val url = "https://api.telegram.org/bot$token/sendMessage".toHttpUrl().newBuilder()
         .addQueryParameter("chat_id", chatId)
         .addQueryParameter("text", text)
         .build()
-    client.newCall(Request.Builder().url(url).build()).execute().close()
+    client.newCall(Request.Builder().url(url).build()).execute().use { response ->
+        if (!response.isSuccessful) {
+            println("Telegram ответил ошибкой ${response.code}: ${response.body.string()}")
+            return false
+        }
+    }
+    return true
 }
