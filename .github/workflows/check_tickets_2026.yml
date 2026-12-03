@@ -1,8 +1,9 @@
 name: Check Tickets 20 min
+# Запускается каждые 20 минут внешним планировщиком cron-job.org через API
+# (POST .../actions/workflows/check_tickets_2026.yml/dispatches, {"ref":"main"}).
+# Встроенный schedule убран: в этом аккаунте GitHub cron не срабатывал,
+# а при его возврате запуски шли бы дважды и съели бы минуты.
 on:
-  schedule:
-    # Каждые 20 минут (в :07, :27, :47) — не в начало часа, когда GitHub чаще задерживает запуски.
-    - cron: '7-59/20 * * * *'
   workflow_dispatch:
     inputs:
       test_message:
