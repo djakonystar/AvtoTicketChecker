@@ -14,7 +14,7 @@ data class Trip(val seats: Int, val sold_seats: Int)
 // Ташкент -> Нукус (https://avtoticket.uz/trips/1726/1735225/2026-12-26)
 const val FROM_ID = "1726"
 const val TO_ID = "1735225"
-val targetDates = listOf("2026-12-26")
+val targetDates = listOf("2026-12-26", "2026-12-30")
 
 fun main() {
     val client = OkHttpClient()
@@ -35,16 +35,46 @@ fun main() {
         return
     }
 
-    val jsonPayload = gson.toJson(
-        mapOf(
-            "date" to targetDates.first(),
-            "from" to FROM_ID,
-            "to" to TO_ID,
-            "days" to 2
-        )
-    )
+    try {
+        for (date in targetDates) {
+            val flagFile = File("sent_flag_$date.txt")
+            if (flagFile.exists()) {
+                println("Для $date уведомление уже было. Пропускаем.")
+                continue
+            }
 
-    // Без Origin/Referer API теперь отвечает 403.
+            val trips = fetchTrips(client, gson, date)
+            if (trips.isEmpty()) {
+                println("На $date рейсов пока нет.")
+                continue
+            }
+
+            val freeSeats = trips.sumOf { (it.seats - it.sold_seats).coerceAtLeast(0) }
+            if (freeSeats > 0) {
+                val sent = sendTelegram(
+                    client,
+                    botToken,
+                    chatId,
+                    "🔥 Найдено! Ташкент → Нукус, $date. Рейсов: ${trips.size}, свободных мест: $freeSeats. Срочно покупай!\n" +
+                        "https://avtoticket.uz/trips/$FROM_ID/$TO_ID/$date"
+                )
+                if (sent) flagFile.createNewFile() else exitProcess(1)
+            } else {
+                println("На $date есть рейсы (${trips.size}), но все места проданы.")
+            }
+        }
+    } catch (e: Exception) {
+        println("Ошибка при выполнении запроса: ${e.message}")
+        sendTelegram(client, botToken, chatId, "Error: ${e.message}")
+        exitProcess(1)
+    }
+}
+
+// Для каждой даты свой запрос: API отдаёт только несколько дней вокруг date.
+fun fetchTrips(client: OkHttpClient, gson: Gson, date: String): List<Trip> {
+    val jsonPayload = gson.toJson(mapOf("date" to date, "from" to FROM_ID, "to" to TO_ID, "days" to 1))
+
+    // Без Origin/Referer API отвечает 403.
     val request = Request.Builder()
         .url("https://wapi.avtoticket.uz/api/api-trips")
         .header("Accept", "application/json")
@@ -53,51 +83,13 @@ fun main() {
         .post(jsonPayload.toRequestBody("application/json".toMediaType()))
         .build()
 
-    try {
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                // Падаем, чтобы запуск в GitHub Actions стал красным и это было видно.
-                println("Ошибка API: ${response.code}")
-                exitProcess(1)
-            }
-
-            val body = response.body.string()
-            val apiResponse = gson.fromJson(body, ApiResponse::class.java)
-            val data = apiResponse.data ?: emptyList()
-
-            for (date in targetDates) {
-                val flagFile = File("sent_flag_$date.txt")
-                if (flagFile.exists()) {
-                    println("Для $date уведомление уже было. Пропускаем.")
-                    continue
-                }
-
-                val trips = data.find { it.name == date }?.trips ?: emptyList()
-
-                if (trips.isEmpty()) {
-                    println("На $date рейсов пока нет.")
-                    continue
-                }
-
-                val freeSeats = trips.sumOf { (it.seats - it.sold_seats).coerceAtLeast(0) }
-                if (freeSeats > 0) {
-                    val sent = sendTelegram(
-                        client,
-                        botToken,
-                        chatId,
-                        "🔥 Найдено! Ташкент → Нукус, $date. Рейсов: ${trips.size}, свободных мест: $freeSeats. Срочно покупай!\n" +
-                            "https://avtoticket.uz/trips/$FROM_ID/$TO_ID/$date"
-                    )
-                    if (sent) flagFile.createNewFile() else exitProcess(1)
-                } else {
-                    println("На $date есть рейсы (${trips.size}), но все места проданы.")
-                }
-            }
+    client.newCall(request).execute().use { response ->
+        if (!response.isSuccessful) {
+            println("Ошибка API для $date: ${response.code}")
+            exitProcess(1)
         }
-    } catch (e: Exception) {
-        println("Ошибка при выполнении запроса: ${e.message}")
-        sendTelegram(client, botToken, chatId, "Error: ${e.message}")
-        exitProcess(1)
+        val data = gson.fromJson(response.body.string(), ApiResponse::class.java).data ?: emptyList()
+        return data.find { it.name == date }?.trips ?: emptyList()
     }
 }
 

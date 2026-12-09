@@ -19,14 +19,17 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v7
 
+      # Флаги уже отправленных уведомлений. Кэш неизменяем, поэтому каждый
+      # новый флаг сохраняется под своим ключом, а восстанавливается последний.
       - name: Restore Flag Cache
-        id: restore-flag
         uses: actions/cache/restore@v6
         with:
           path: sent_flag_*.txt
-          key: ticket-2026-12-26
+          key: ticket-flags-${{ github.run_id }}
+          restore-keys: ticket-flags-
 
       - name: Run Script
+        id: check
         env:
           TG_TOKEN: ${{ secrets.TG_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
@@ -34,8 +37,8 @@ jobs:
         run: bash check.sh
 
       - name: Save Flag Cache
-        if: always() && steps.restore-flag.outputs.cache-hit != 'true' && hashFiles('sent_flag_*.txt') != ''
+        if: always() && steps.check.outputs.new_flag == 'true'
         uses: actions/cache/save@v6
         with:
           path: sent_flag_*.txt
-          key: ticket-2026-12-26
+          key: ticket-flags-${{ github.run_id }}
