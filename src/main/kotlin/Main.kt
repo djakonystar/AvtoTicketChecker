@@ -11,10 +11,10 @@ data class ApiResponse(val data: List<DayInfo>?)
 data class DayInfo(val name: String, val trips: List<Trip>?)
 data class Trip(val seats: Int, val sold_seats: Int)
 
-// Ташкент -> Нукус (https://avtoticket.uz/trips/1726/1735225/2026-12-26)
+// Ташкент -> Нукус (https://avtoticket.uz/trips/1726/1735225/2026-12-21)
 const val FROM_ID = "1726"
 const val TO_ID = "1735225"
-val targetDates = listOf("2026-12-26", "2026-12-30")
+val targetDates = listOf("2026-12-21", "2026-12-22", "2026-12-23")
 
 fun main() {
     val client = OkHttpClient()

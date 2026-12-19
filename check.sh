@@ -6,7 +6,7 @@ set -euo pipefail
 
 FROM_ID="1726"     # Ташкент
 TO_ID="1735225"    # Нукус
-TARGET_DATES=("2026-12-26" "2026-12-30")
+TARGET_DATES=("2026-12-21" "2026-12-22" "2026-12-23")
 
 send_telegram() {
   if [[ -z "${TG_TOKEN:-}" || -z "${TG_CHAT_ID:-}" ]]; then
